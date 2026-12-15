@@ -9,26 +9,20 @@ import os
 import socket
 import sys
 import unittest
+from unittest.mock import patch
 
-sys.argv = [sys.argv[0]]
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
 import healthz  # noqa: E402
 
 
-def _ipv6_available():
-    try:
-        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as s:
-            s.bind(("::", 0))
-        return True
-    except OSError:
-        return False
-
-
 class HealthServerBindTest(unittest.TestCase):
 
     def setUp(self):
+        self.enterContext(patch.dict(os.environ))
         os.environ.pop("HEALTH_HOST", None)
+        server = healthz.ThreadingHTTPServer
+        self.addCleanup(setattr, server, "address_family", server.address_family)
 
     def test_free_port_starts_the_server(self):
         server = healthz._create_health_http_server(0)
@@ -38,23 +32,18 @@ class HealthServerBindTest(unittest.TestCase):
     def test_port_in_use_is_reported_as_such(self):
         """Two sidecars in one pod with the same HEALTH_PORT: the second one
         must fail with EADDRINUSE, not report that IPv6 is unavailable."""
-        busy = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.addCleanup(busy.close)
-        busy.bind(("", 0))
-        busy.listen()
-        port = busy.getsockname()[1]
+        # Use the same address family for both listeners. An IPv4 socket
+        # leaves the IPv6 port free on hosts with bindv6only enabled.
+        first = self.enterContext(healthz._create_health_http_server(0))
+        port = first.server_address[1]
 
-        with self.assertLogs("health_server", level="DEBUG") as logs:
-            logging.getLogger("health_server").debug("start")
+        with patch.object(logging.getLogger("health_server"), "warning") as warning:
             with self.assertRaises(OSError) as ctx:
-                healthz._create_health_http_server(port)
+                self.enterContext(healthz._create_health_http_server(port))
 
         self.assertEqual(errno.EADDRINUSE, ctx.exception.errno)
-        if _ipv6_available():
-            self.assertFalse(
-                any("IPv6 not available" in line for line in logs.output),
-                logs.output,
-            )
+        if first.socket.family == socket.AF_INET6:
+            warning.assert_not_called()
 
 
 if __name__ == "__main__":

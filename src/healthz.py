@@ -180,7 +180,7 @@ def _create_health_http_server(health_port: int) -> ThreadingHTTPServer:
         return ThreadingHTTPServer(("", health_port), HealthHandler)
     except OSError as e:
         if e.errno == errno.EADDRINUSE:
-            # The port is taken, IPv6 works; an IPv4 bind would fail the same way.
+            # A port conflict is not evidence that IPv6 is unavailable.
             raise
         logger.warning("IPv6 not available (%s), falling back to IPv4 for the health server", e)
         ThreadingHTTPServer.address_family = socket.AF_INET
