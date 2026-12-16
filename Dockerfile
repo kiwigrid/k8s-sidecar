@@ -1,7 +1,7 @@
 FROM python:3.14.10-alpine3.24@sha256:eb2c62658b8d51bff0acc408504b76521d02030de56a8a3c1e830083e89b89d2 AS base
 RUN apk add --no-cache \
-        libcrypto3=3.5.9-r0 \
-        libssl3=3.5.9-r0
+        libcrypto3=3.5.10-r0 \
+        libssl3=3.5.10-r0
 
 FROM base AS builder
 WORKDIR /app
