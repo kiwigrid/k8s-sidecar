@@ -1,6 +1,4 @@
-FROM python:3.14.8-alpine3.24@sha256:f6a589d43c42b9e7f7dc67a12d37132491f362859a5d750607710cc56da3bc72 AS base
-# pip is not needed at runtime and its vendored packages get flagged by
-# scanners; `python -m venv` bootstraps the builder's pip via ensurepip.
+FROM python:3.14.10-alpine3.24@sha256:eb2c62658b8d51bff0acc408504b76521d02030de56a8a3c1e830083e89b89d2 AS base
 RUN apk add --no-cache \
         libcrypto3=3.5.9-r0 \
         libssl3=3.5.9-r0 && \
@@ -15,7 +13,7 @@ COPY        src/ /app/src/
 # platform (e.g. PyYAML); no Rust/C++ dependency is left since kubernetes 35.
 RUN apk add --no-cache \
         gcc=15.2.0-r5 \
-        musl-dev=1.2.6-r2 && \
+        musl-dev=1.2.6-r3 && \
     .venv/bin/pip install --no-cache-dir . && \
     .venv/bin/python -m pip uninstall -y pip && \
     find /app/.venv \( -type d -a -name test -o -name tests \) -o \( -type f -a -name '*.pyc' -o -name '*.pyo' \) -exec rm -rf '{}' \+

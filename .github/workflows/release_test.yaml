@@ -41,7 +41,7 @@ jobs:
 
       - name: Build test images (no push)
         if: steps.tagging.outputs.part
-        uses: docker/bake-action@018cb6412ab401ebaa809aa5f85966b74628600f # v7.4.0
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           push: false
           provenance: true
@@ -55,7 +55,7 @@ jobs:
       - name: Build Changelog
         if: steps.tagging.outputs.part
         id: build_changelog
-        uses: mikepenz/release-changelog-builder-action@aa013739bbc8e7067dbbecd4525ff11aeb51a84b # v6.4.0
+        uses: mikepenz/release-changelog-builder-action@b0db9d18b53447ef9f940a46c8f31653c4d9f621 # v6.5.0
         with:
           configuration: ".github/workflows/release-notes-config.json"
         env:
