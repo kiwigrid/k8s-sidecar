@@ -38,6 +38,14 @@ REQ_TIMEOUT              = 10 if os.getenv("REQ_TIMEOUT") is None else float(os.
 # env vars; however a custom truststore can be set via REQUESTS_CA_BUNDLE
 REQ_TLS_VERIFY = False if os.getenv("REQ_SKIP_TLS_VERIFY") == "true" else None
 
+# Get logger
+logger = get_logger()
+
+# Seconds added to WATCH_SERVER_TIMEOUT if WATCH_CLIENT_TIMEOUT is too low. This
+# is the distance between the two defaults.
+WATCH_CLIENT_TIMEOUT_MARGIN = 6
+
+
 def _int_from_env(name, default):
     """Read an integer from the environment variable `name`, or return `default` if it is unset.
 
@@ -53,6 +61,21 @@ def _int_from_env(name, default):
         raise ValueError(f"{name} must be an integer, got {value!r}") from None
 
 
+def _client_timeout_above_server_timeout(client_timeout, server_timeout):
+    """Return a client timeout that is greater than `server_timeout`.
+
+    The client timeout also hits healthy watches that are merely idle. If it
+    expires before the server closes the connection, the watch never completes,
+    records no heartbeat and /healthz ends up reporting 503.
+    """
+    if client_timeout > server_timeout:
+        return client_timeout
+    raised = server_timeout + WATCH_CLIENT_TIMEOUT_MARGIN
+    logger.warning(f"WATCH_CLIENT_TIMEOUT ({client_timeout}) must be greater than WATCH_SERVER_TIMEOUT "
+                   f"({server_timeout}), using {raised} instead.")
+    return raised
+
+
 # Tune default timeouts as outlined in
 # https://github.com/kubernetes-client/python/issues/1148#issuecomment-626184613
 # https://github.com/kubernetes-client/python/blob/master/examples/watch/timeout-settings.md
@@ -66,11 +89,9 @@ WATCH_SERVER_TIMEOUT = _int_from_env("WATCH_SERVER_TIMEOUT", 60)
 # 66 is a client-side timeout, configuring your local socket.
 # If you have a network outage dropping all packets with no RST/FIN,
 # this is how long your client waits before realizing & dropping the connection.
-# You can keep this number low, maybe 60 seconds.
-WATCH_CLIENT_TIMEOUT = _int_from_env("WATCH_CLIENT_TIMEOUT", 66)
-
-# Get logger
-logger = get_logger()
+# It has to be greater than WATCH_SERVER_TIMEOUT and is raised if necessary.
+WATCH_CLIENT_TIMEOUT = _client_timeout_above_server_timeout(
+    _int_from_env("WATCH_CLIENT_TIMEOUT", 66), WATCH_SERVER_TIMEOUT)
 
 
 def write_data_to_file(folder, filename, data, data_type=CONTENT_TYPE_TEXT):

@@ -34,7 +34,7 @@ import resources    # noqa: E402
 
 # Short enough to keep the suite fast, long enough to be safely above the time
 # a local connection needs to be established.
-CLIENT_TIMEOUT = 1
+CLIENT_TIMEOUT = 2
 # How long to wait for the watch to give up before declaring it stuck.
 WATCHDOG = CLIENT_TIMEOUT + 5
 
@@ -152,7 +152,9 @@ class WatchClientTimeoutTest(unittest.TestCase):
         self._assert_watch_timed_out(finished, exception)
 
     def test_timeouts_from_environment_apply_to_watch_socket(self):
-        reloaded = _helpers_reloaded_with({"WATCH_SERVER_TIMEOUT": "60",
+        # The client timeout has to be greater than the server timeout, otherwise
+        # helpers raises it. The silent server ignores the server timeout anyway.
+        reloaded = _helpers_reloaded_with({"WATCH_SERVER_TIMEOUT": str(CLIENT_TIMEOUT - 1),
                                            "WATCH_CLIENT_TIMEOUT": str(CLIENT_TIMEOUT)})
         self.addCleanup(_restore_helpers)
         finished, exception = self._run_watch(server_timeout=reloaded.WATCH_SERVER_TIMEOUT,
@@ -178,6 +180,23 @@ class WatchTimeoutConfigTest(unittest.TestCase):
         self.assertIs(type(reloaded.WATCH_CLIENT_TIMEOUT), int)
         self.assertEqual(reloaded.WATCH_SERVER_TIMEOUT, 3600)
         self.assertEqual(reloaded.WATCH_CLIENT_TIMEOUT, 3660)
+
+    def test_client_timeout_is_raised_above_the_server_timeout(self):
+        # An idle watch must be closed by the server, not cut by the client:
+        # otherwise it never records a heartbeat and /healthz reports 503.
+        for server, client_timeout, expected in (("3600", "60", 3606), ("60", "60", 66), ("120", None, 126)):
+            env = {"WATCH_SERVER_TIMEOUT": server}
+            if client_timeout is not None:
+                env["WATCH_CLIENT_TIMEOUT"] = client_timeout
+            with self.subTest(**env), self.assertLogs(helpers.logger, "WARNING") as logs:
+                reloaded = _helpers_reloaded_with(env)
+                self.assertEqual(reloaded.WATCH_SERVER_TIMEOUT, int(server))
+                self.assertEqual(reloaded.WATCH_CLIENT_TIMEOUT, expected)
+                self.assertIn("WATCH_CLIENT_TIMEOUT", logs.output[0])
+
+    def test_client_timeout_above_the_server_timeout_is_kept(self):
+        reloaded = _helpers_reloaded_with({"WATCH_SERVER_TIMEOUT": "60", "WATCH_CLIENT_TIMEOUT": "61"})
+        self.assertEqual(reloaded.WATCH_CLIENT_TIMEOUT, 61)
 
     def test_non_integer_value_from_environment_is_rejected(self):
         for value in ("66s", "66.5", ""):
