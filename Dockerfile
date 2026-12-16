@@ -9,7 +9,9 @@ RUN apk add --no-cache \
 
 FROM base AS builder
 WORKDIR /app
-RUN python -m venv .venv && .venv/bin/pip install --no-cache-dir pip==26.1.2
+# Use the pip bundled with Python (ensurepip). Its version is fixed by the base
+# image digest and moves along with every base image bump.
+RUN python -m venv .venv
 COPY        pyproject.toml /app/
 COPY        src/ /app/src/
 # A C toolchain is enough for dependencies without a wheel for the target
