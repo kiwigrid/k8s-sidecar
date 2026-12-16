@@ -16,7 +16,7 @@ from kubernetes.client.rest import ApiException
 from urllib3.exceptions import MaxRetryError, ProtocolError
 
 from helpers import (CONTENT_TYPE_BASE64_BINARY, CONTENT_TYPE_TEXT,
-                     WATCH_CLIENT_TIMEOUT, WATCH_SERVER_TIMEOUT, execute,
+                     WATCH_CLIENT_TIMEOUT, WATCH_SERVER_TIMEOUT, _int_from_env, execute,
                      remove_file, request, unique_filename, write_data_to_file)
 from logger import get_logger
 from client import _initialize_kubeclient_configuration, get_api_client
@@ -111,14 +111,43 @@ def _get_destination_folder(metadata, default_folder, folder_annotation, folder_
 
     return default_folder
 
-def _iter_k8s_items(list_fn, *, limit=5, **kwargs):
+
+# HTTP statuses for which a failed API call is worth retrying. The urllib3 Retry
+# on the API client only covers connection errors, not these status codes.
+_TRANSIENT_API_STATUSES = frozenset({429, 502, 503, 504})
+
+
+def _call_api(api_fn, *, retries=0, **kwargs):
+    """
+    Call a Kubernetes API function and retry it up to `retries` times on
+    transient HTTP errors, waiting ERROR_THROTTLE_SLEEP seconds in between.
+
+    Connection errors are raised immediately, because urllib3 has already
+    retried them.
+    """
+    attempt = 0
+    while True:
+        try:
+            return api_fn(**kwargs)
+        except ApiException as e:
+            if e.status not in _TRANSIENT_API_STATUSES or attempt >= retries:
+                raise
+            attempt += 1
+            delay = _int_from_env("ERROR_THROTTLE_SLEEP", 5)
+            logger.warning(f"Transient Kubernetes API error ({e.status} {e.reason}), "
+                           f"retrying in {delay}s (attempt {attempt}/{retries})")
+            sleep(delay)
+
+
+def _iter_k8s_items(list_fn, *, limit=5, retries=0, **kwargs):
     """
     Iterate over k8s list_* results, handling pagination under the hood.
+    Each page is retried on its own, see _call_api().
     """
     continue_token = None
 
     while True:
-        resp = list_fn(limit=limit, _continue=continue_token, **kwargs)
+        resp = _call_api(list_fn, retries=retries, limit=limit, _continue=continue_token, **kwargs)
 
         # Yield each item from this page
         for item in resp.items:
@@ -130,41 +159,9 @@ def _iter_k8s_items(list_fn, *, limit=5, **kwargs):
             break
 
 
-# HTTP statuses for which a failed initial LIST is worth retrying. The
-# urllib3 Retry on the API client only covers connect/read errors, not these
-# status codes, so a 504 from the API server would otherwise end startup.
-_TRANSIENT_API_STATUSES = frozenset({429, 502, 503, 504})
-
-
-def list_resources_with_retry(*args, **kwargs):
-    """
-    Run list_resources() and retry it on transient Kubernetes API failures.
-
-    Used for the initial sync at startup, which runs before the watch loop and
-    so is not covered by the watch loop's own error handling. Retries up to
-    INITIAL_SYNC_RETRIES times (default 5), waiting ERROR_THROTTLE_SLEEP
-    seconds between attempts; any other error is raised immediately.
-    """
-    max_retries = int(os.getenv("INITIAL_SYNC_RETRIES", 5))
-    delay = int(os.getenv("ERROR_THROTTLE_SLEEP", 5))
-    attempt = 0
-    while True:
-        try:
-            return list_resources(*args, **kwargs)
-        except (ApiException, ProtocolError, MaxRetryError) as e:
-            if isinstance(e, ApiException) and e.status not in _TRANSIENT_API_STATUSES:
-                raise
-            if attempt >= max_retries:
-                raise
-            attempt += 1
-            logger.warning(f"Initial list-based sync failed with a transient error, "
-                           f"retrying in {delay}s (attempt {attempt}/{max_retries}): {e}")
-            sleep(delay)
-
-
 def list_resources(label, label_value, target_folder, request_url, request_method, request_payload,
                    namespace, folder_annotation, resource, unique_filenames, script, enable_5xx,
-                   ignore_already_processed, resource_name, folder_per_namespace):
+                   ignore_already_processed, resource_name, folder_per_namespace, api_retries=0):
     _initialize_kubeclient_configuration()
     v1 = client.CoreV1Api(api_client=get_api_client())
 
@@ -191,7 +188,7 @@ def list_resources(label, label_value, target_folder, request_url, request_metho
         for rn in resource_names:
             additional_args['name'] = rn
             try:
-                ret = getattr(v1, _read_namespace[resource])(**additional_args)
+                ret = _call_api(getattr(v1, _read_namespace[resource]), retries=api_retries, **additional_args)
                 items.append(ret)
             except ApiException as e:
                 if e.status != 404:
@@ -201,7 +198,7 @@ def list_resources(label, label_value, target_folder, request_url, request_metho
         additional_args['label_selector'] = f"{label}={label_value}" if label_value else label
 
         list_fn = getattr(v1, _list_namespace[namespace][resource])
-        items = _iter_k8s_items(list_fn, limit=5, **additional_args)
+        items = _iter_k8s_items(list_fn, limit=5, retries=api_retries, **additional_args)
 
     files_changed = False
     exist_keys = set()
