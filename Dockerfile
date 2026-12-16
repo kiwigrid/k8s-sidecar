@@ -1,4 +1,4 @@
-FROM python:3.14.10-alpine3.24@sha256:eb2c62658b8d51bff0acc408504b76521d02030de56a8a3c1e830083e89b89d2 AS base
+FROM python:3.14.11-alpine3.25@sha256:f7fe79c2ed17558835aaeeaa1a5236a14834ce5341bd1ef89d93646b9feaa7b3 AS base
 RUN apk add --no-cache \
         libcrypto3=3.5.10-r0 \
         libssl3=3.5.10-r0
@@ -11,8 +11,8 @@ COPY        src/ /app/src/
 # A C toolchain is enough for dependencies without a wheel for the target
 # platform (e.g. PyYAML); no Rust/C++ dependency is left since kubernetes 35.
 RUN apk add --no-cache \
-        gcc=15.2.0-r5 \
-        musl-dev=1.2.6-r3 && \
+        gcc=15.2.0-r9 \
+        musl-dev=1.2.6-r7 && \
     .venv/bin/pip install --no-cache-dir . && \
     find /app/.venv \( -type d -a -name test -o -name tests \) -o \( -type f -a -name '*.pyc' -o -name '*.pyo' \) -exec rm -rf '{}' \+
 
