@@ -8,8 +8,9 @@ dependencies = [
     "requests==2.34.2",
     "python-json-logger==4.2.0",
     "logfmter==0.0.12",
+    "certifi==2026.11.20", # transitive (requests, kubernetes); pinned for GHSA-6q48-6c7w-9gw2
 ]
 
 [build-system]
-requires = ["setuptools==84.0.0"]
+requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"
