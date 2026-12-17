@@ -90,6 +90,9 @@ jobs:
       - name: Build and push
         if: steps.tagging.outputs.part != '' && steps.tagging.outputs.part != 'none'
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        env:
+          VERSION: ${{ steps.tagging.outputs.new_tag }}
+          REVISION: ${{ github.sha }}
         with:
           push: true
           provenance: true

@@ -42,6 +42,9 @@ jobs:
       - name: Build test images (no push)
         if: steps.tagging.outputs.part
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        env:
+          VERSION: ${{ steps.tagging.outputs.tag }}-${{ env.TEST_TAG }}
+          REVISION: ${{ github.sha }}
         with:
           push: false
           provenance: true
