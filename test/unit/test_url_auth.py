@@ -109,7 +109,7 @@ class UrlDownloadAuthTest(unittest.TestCase):
         self._assert_basic_auth(session.get.call_args.kwargs["auth"], "us@er", "p:w/1")
 
     def test_invalid_url_yields_an_empty_file_and_does_not_log_the_password(self):
-        """A broken URL in one ConfigMap must not end the sync of all others."""
+        """A broken URL is logged without its credentials and results in an empty file."""
         urls = {
             "unbalanced bracket": "https://user:s3cret@[::1/a",
             "invalid characters": "https://user:s3cret@example\u2100.com/a",
