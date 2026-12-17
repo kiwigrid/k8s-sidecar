@@ -9,10 +9,13 @@ would not be triggered.
 Only the standard library is used, so these run with `python -m unittest
 discover -s test/unit` and need no cluster.
 """
+import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
 sys.argv = [sys.argv[0]]  # helpers.py parses sys.argv with argparse at import time
@@ -22,6 +25,7 @@ from kubernetes import client  # noqa: E402
 from kubernetes.client.rest import ApiException  # noqa: E402
 from urllib3.exceptions import MaxRetryError  # noqa: E402
 
+import client as sidecar_client  # noqa: E402
 import resources  # noqa: E402
 import sidecar  # noqa: E402
 
@@ -159,6 +163,92 @@ class ApiRetryTest(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "ERROR_THROTTLE_SLEEP"):
             self._sync(api_retries=3)
+
+
+class RealClientRetryTest(unittest.TestCase):
+    """Runs list_resources() with the real Kubernetes client against a local HTTP server.
+
+    The tests above mock the client. This one notices if an update of
+    `kubernetes` or `urllib3` changes how an HTTP 504 is reported.
+    """
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = os.path.join(folder.name, "out")
+
+        self.statuses = []
+        self.requests = []
+        server = HTTPServer(("127.0.0.1", 0), self._handler())
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+
+        kube_config = os.path.join(folder.name, "kubeconfig")
+        with open(kube_config, "w") as f:  # JSON is valid YAML
+            json.dump({"apiVersion": "v1", "kind": "Config", "current-context": "test",
+                       "contexts": [{"name": "test", "context": {"cluster": "test", "user": "test"}}],
+                       "clusters": [{"name": "test",
+                                     "cluster": {"server": f"http://127.0.0.1:{server.server_port}"}}],
+                       "users": [{"name": "test", "user": {}}]}, f)
+
+        default_configuration = client.Configuration.get_default_copy()
+        self.addCleanup(client.Configuration.set_default, default_configuration)
+        for patcher in (mock.patch.object(sidecar_client, "KUBE_CONFIG_DEFAULT_LOCATION", kube_config),
+                        mock.patch.dict(os.environ, {"ERROR_THROTTLE_SLEEP": "0", "NO_PROXY": "127.0.0.1"}),
+                        *(mock.patch.dict(cache, {"configmap": {}}) for cache in (
+                            resources._resources_version_map, resources._resources_object_map,
+                            resources._resources_dest_folder_map))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _handler(self):
+        test = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                status = test.statuses.pop(0)
+                test.requests.append((self.path.partition("?")[0], status))
+                if status == 200:
+                    body = {"kind": "ConfigMapList", "apiVersion": "v1", "metadata": {"resourceVersion": "1"},
+                            "items": [{"metadata": {"name": "a", "namespace": "ns", "resourceVersion": "1"},
+                                       "data": {"a.txt": "content"}}]}
+                else:
+                    body = {"kind": "Status", "apiVersion": "v1", "status": "Failure", "code": status}
+                payload = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, *args):
+                pass
+
+        return Handler
+
+    def _sync(self):
+        resources.list_resources("label", None, self.folder, None, "GET", None, "ns", "folder",
+                                 "configmap", False, None, False, True, "", False, api_retries=3)
+
+    def test_gateway_timeout_is_retried_and_the_file_is_written(self):
+        self.statuses = [504, 200]
+
+        self._sync()
+
+        path = "/api/v1/namespaces/ns/configmaps"
+        self.assertEqual([(path, 504), (path, 200)], self.requests)
+        with open(os.path.join(self.folder, "a.txt")) as f:
+            self.assertEqual("content", f.read())
+
+    def test_forbidden_is_not_retried(self):
+        self.statuses = [403, 200]
+
+        with self.assertRaises(ApiException) as ctx:
+            self._sync()
+
+        self.assertEqual(403, ctx.exception.status)
+        self.assertEqual(1, len(self.requests))
 
 
 class SidecarStartupTest(unittest.TestCase):
