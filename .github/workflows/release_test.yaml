@@ -3,7 +3,9 @@
 name: Release Workflow Tests
 permissions:
   contents: write
-# This workflow tests the tag and changelog action and can be used to detect (some) breaking changes.
+# Dry run of release.yaml: same steps and settings, but it pushes no tag and no
+# images, does not log in to a registry and only creates a draft release.
+# Keep both workflows in sync.
 on:
   workflow_dispatch:
 
@@ -30,6 +32,10 @@ jobs:
           DEFAULT_BUMP: patch          # always create a simulated new_tag
           BRANCH_HISTORY: last
           DRY_RUN: true                # do not actually push tags
+          MAJOR_STRING_TOKEN: '#[Mm][Aa][Jj][Oo][Rr]'
+          MINOR_STRING_TOKEN: '#[Mm][Ii][Nn][Oo][Rr]'
+          PATCH_STRING_TOKEN: '#[Pp][Aa][Tt][Cc][Hh]'
+          NONE_STRING_TOKEN: '#[Nn][Oo][Nn][Ee]'
 
       - name: Set up QEMU
         if: steps.tagging.outputs.part
@@ -41,7 +47,10 @@ jobs:
 
       - name: Build test images (no push)
         if: steps.tagging.outputs.part
-        uses: docker/bake-action@018cb6412ab401ebaa809aa5f85966b74628600f # v7.4.0
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        env:
+          VERSION: ${{ steps.tagging.outputs.tag }}-${{ env.TEST_TAG }}
+          REVISION: ${{ github.sha }}
         with:
           push: false
           provenance: true
@@ -52,12 +61,28 @@ jobs:
             k8s-sidecar.tags=quay.io/kiwigrid/k8s-sidecar:${{ steps.tagging.outputs.tag }}-${{ env.TEST_TAG }}
             k8s-sidecar.tags=ghcr.io/kiwigrid/k8s-sidecar:${{ steps.tagging.outputs.tag }}-${{ env.TEST_TAG }}
 
+      - name: Determine previous release
+        if: steps.tagging.outputs.part
+        id: previous_release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OLD_TAG: ${{ steps.tagging.outputs.old_tag }}
+        # A failed release run has already pushed its tag, so old_tag may have no
+        # GitHub release (e.g. 2.14.2). Start the changelog at the latest published
+        # release instead, otherwise the changes up to that tag are never listed.
+        run: |
+          tag=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
+          echo "tag=${tag:-$OLD_TAG}" >> "$GITHUB_OUTPUT"
+
       - name: Build Changelog
         if: steps.tagging.outputs.part
         id: build_changelog
-        uses: mikepenz/release-changelog-builder-action@aa013739bbc8e7067dbbecd4525ff11aeb51a84b # v6.4.0
+        uses: mikepenz/release-changelog-builder-action@b0db9d18b53447ef9f940a46c8f31653c4d9f621 # v6.5.0
         with:
           configuration: ".github/workflows/release-notes-config.json"
+          # There is no new tag in a dry run, so the range ends at the tested commit.
+          fromTag: ${{ steps.previous_release.outputs.tag }}
+          toTag: ${{ github.sha }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
