@@ -10,6 +10,11 @@ target "k8s-sidecar" {
   ]
   # Tags are dynamically defined in workflows, so we leave this empty here
   tags = []
+  # For multi-arch images, GitHub reads the description from the index and not
+  # from the image labels. Keep it in sync with the label in the Dockerfile.
+  annotations = [
+    "index:org.opencontainers.image.description=K8s sidecar image to collect configmaps and secrets as files"
+  ]
 }
 group "default" {
   targets = ["k8s-sidecar"]
