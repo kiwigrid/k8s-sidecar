@@ -106,6 +106,8 @@ containers:
 | `REQ_USERNAME_FILE`        | Path to file containing username to use for basic authentication for requests to `REQ_URL` and for `*.url` triggered requests. This overrides `REQ_USERNAME`. The CLI flag `--req-username-file` takes precedence over this env var.                                                                                                 | false    | -                                         | string  |
 | `REQ_PASSWORD_FILE`        | Path to file containing password to use for basic authentication for requests to `REQ_URL` and for `*.url` triggered requests. This overrides `REQ_PASSWORD`. The CLI flag `--req-password-file` takes precedence over this env var.                                                                                                 | false    | -                                         | string  |
 | `REQ_BASIC_AUTH_ENCODING`  | Which encoding to use for username and password as [by default it's undefined](https://datatracker.ietf.org/doc/html/rfc7617) (e.g. `utf-8`). Applied to REQ credentials and to `*.url` basic auth.                                                                                                                                  | false    | `latin1`                                  | string  |
+| `REQ_TOKEN_FILE`           | Path to a file with a token (e.g. a JWT) for requests to `REQ_URL`. It is read before every request and replaces basic authentication for `REQ_URL`. If the token is missing or invalid, no request is sent. Never used for `*.url` downloads. See [Token authentication](#token-authentication-for-req_url).                        | false    | -                                         | string  |
+| `REQ_TOKEN_HEADER`         | Header for the token from `REQ_TOKEN_FILE`. `Authorization` sends `Bearer <token>`, every other header contains only the token.                                                                                                                                                                                                      | false    | `Authorization`                           | string  |
 | `URL_USERNAME`             | Username for basic authentication on `*.url` downloads. Used when both this and `URL_PASSWORD` are set and the URL has no userinfo. Requests to `REQ_URL` keep using `REQ_USERNAME`.                                                                                                                                                 | false    | -                                         | string  |
 | `URL_PASSWORD`             | Password for basic authentication on `*.url` downloads. Both `URL_USERNAME` and `URL_PASSWORD` are required. Requests to `REQ_URL` keep using `REQ_PASSWORD`.                                                                                                                                                                       | false    | -                                         | string  |
 | `URL_USERNAME_FILE`        | Path to a file whose contents override `URL_USERNAME` for `*.url` downloads. A missing or unreadable file leaves `URL_USERNAME` in place.                                                                                                                                                                                           | false    | -                                         | string  |
@@ -131,6 +133,59 @@ containers:
 | `LOG_CONFIG`               | Log configuration file path. If not configured, uses the default log config for backward compatibility support. When not configured `LOG_LEVEL, LOG_FORMAT and LOG_TZ` would be used. Refer to [Python logging](https://docs.python.org/3/library/logging.config.html) for log configuration. For sample configuration file  refer to file examples/example_logconfig.yaml | false    | -                                         | string  |
 | `HEALTH_PORT`              | The port for the health endpoint (`/healthz`).                                                                                                                                                                                                                                                                                                                             | false    | `8080`                                    | integer |
 | `HEALTH_HOST`              | The host/address the health endpoint binds to. If unset, the sidecar tries dual-stack IPv6 first and automatically falls back to IPv4 if IPv6 is unavailable (e.g. `ipv6.disable=1`, IPv4-only clusters). Set this to force a specific address family, e.g. `0.0.0.0` for IPv4-only or `::` for IPv6-only.                                                              | false    | -                                          | string  |
+
+### Token authentication for `REQ_URL`
+
+Set `REQ_TOKEN_FILE` to authenticate requests to `REQ_URL` with a token instead of a username and a password. This works well with short-lived Kubernetes service account tokens, because the file is read before every request. The sidecar does not validate the token, that is up to the receiver.
+
+Use a [projected token](https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/#launch-a-pod-using-service-account-token-projection) with its own `audience`. Do not use the default token of the pod: it is valid for the Kubernetes API, so the receiver could use it to act as the sidecar.
+
+This example reloads the dashboards of a Grafana in the same pod:
+
+```yaml
+containers:
+  - name: sidecar
+    env:
+      - name: REQ_URL
+        value: http://localhost:3000/api/admin/provisioning/dashboards/reload
+      - name: REQ_METHOD
+        value: POST
+      - name: REQ_TOKEN_FILE
+        value: /var/run/secrets/grafana/token
+      - name: REQ_TOKEN_HEADER
+        value: X-JWT-Assertion
+    volumeMounts:
+      - name: grafana-token
+        mountPath: /var/run/secrets/grafana
+        readOnly: true
+volumes:
+  - name: grafana-token
+    projected:
+      sources:
+        - serviceAccountToken:
+            path: token
+            audience: grafana
+            expirationSeconds: 3600
+```
+
+The reload endpoints need a Grafana server admin. Configure [JWT authentication](https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/jwt/) in Grafana 12.2 or newer like this and replace `monitoring` and `grafana` in `role_attribute_path` with the namespace and the service account of your pod:
+
+```ini
+[auth.jwt]
+enabled = true
+header_name = X-JWT-Assertion
+username_claim = sub
+auto_sign_up = true
+jwk_set_url = https://kubernetes.default.svc.cluster.local/openid/v1/jwks
+jwk_set_bearer_token_file = /var/run/secrets/kubernetes.io/serviceaccount/token
+tls_client_ca = /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+expect_claims = {"aud": ["grafana"]}
+role_attribute_path = sub == 'system:serviceaccount:monitoring:grafana' && 'GrafanaAdmin'
+role_attribute_strict = true
+allow_assign_grafana_admin = true
+```
+
+Keep the check of `sub`: everybody who can create a pod in the cluster can request a token with the audience `grafana` and would be a server admin without it.
 
 ## Health Endpoint
 

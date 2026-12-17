@@ -3,6 +3,7 @@
 import errno
 import hashlib
 import os
+import re
 import stat
 import subprocess
 from datetime import datetime
@@ -10,7 +11,7 @@ from urllib.parse import unquote, urlsplit, urlunsplit
 
 import requests
 from requests.adapters import HTTPAdapter
-from requests.auth import HTTPBasicAuth
+from requests.auth import AuthBase, HTTPBasicAuth
 from requests.packages.urllib3.util.retry import Retry
 from types import SimpleNamespace
 
@@ -256,20 +257,71 @@ def _file_url_basic_auth(url):
     return url, None
 
 
+class _TokenAuth(AuthBase):
+    """Send a token in the given header, as a bearer token if it is the Authorization header."""
+
+    def __init__(self, header, token):
+        self.header = header
+        self._value = f"Bearer {token}" if header.lower() == "authorization" else token
+
+    def __call__(self, prepared_request):
+        prepared_request.headers[self.header] = self._value
+        return prepared_request
+
+
+class _TokenSession(requests.Session):
+    """Drop the token on redirects to another host.
+
+    requests does this only for the Authorization header.
+    """
+
+    def __init__(self, token_header):
+        super().__init__()
+        self._token_header = token_header
+
+    def rebuild_auth(self, prepared_request, response):
+        super().rebuild_auth(prepared_request, response)
+        if self.should_strip_auth(response.request.url, prepared_request.url):
+            prepared_request.headers.pop(self._token_header, None)
+
+
+def _fetch_token_auth(token_file):
+    """Read the token and return its auth object. Return None if the token is unusable.
+
+    The file is read for every request, because short-lived tokens are rotated.
+    The token is not validated, that is up to the receiver.
+    """
+    token = read_file_content(token_file)
+    # Visible ASCII characters only. Errors about invalid header values contain
+    # the value, so an invalid token must not get that far.
+    if token is None or not re.fullmatch(r"[!-~]+", token):
+        return None
+    return _TokenAuth(os.getenv("REQ_TOKEN_HEADER") or "Authorization", token)
+
+
 def request(url, method, enable_5xx=False, payload=None, *, file_url=False):
     enforce_status_codes = list() if enable_5xx else [500, 502, 503, 504]
+    token_file = os.getenv("REQ_TOKEN_FILE")
     if file_url and url:
+        # REQ_TOKEN_FILE is ignored on purpose: the URL comes from a ConfigMap or
+        # Secret, so its author could send the token to any server.
         try:
             url, auth = _file_url_basic_auth(url)
         except ValueError:
             # Do not log the URL or the exception, both can contain the password
             logger.error("Skipping a *.url download: the URL is invalid or its credentials cannot be encoded")
             return SimpleNamespace(text="", content=b"")
+    elif token_file:
+        auth = _fetch_token_auth(token_file)
+        if auth is None:
+            logger.error(f"Skipping the request to REQ_URL: REQ_TOKEN_FILE '{token_file}' must be readable and "
+                         "contain a single token without spaces or line breaks")
+            return SimpleNamespace(text="", content=b"")
     else:
         username, password = fetch_basic_auth_credentials()
         auth = _http_basic_auth(username, password)
 
-    r = requests.Session()
+    r = _TokenSession(auth.header) if isinstance(auth, _TokenAuth) else requests.Session()
 
     retries = Retry(total=REQ_RETRY_TOTAL,
                     connect=REQ_RETRY_CONNECT,

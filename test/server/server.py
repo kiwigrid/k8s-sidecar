@@ -1,4 +1,7 @@
-from fastapi import Depends, FastAPI, status, HTTPException
+import base64
+import json
+
+from fastapi import Depends, FastAPI, Header, status, HTTPException
 from fastapi.logger import logger
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
@@ -46,3 +49,16 @@ async def read_secure_data(auth: HTTPBasicCredentials = Depends(basic_auth_schem
             headers={"WWW-Authenticate": "Basic"},
         )
     return 'allowed'
+
+
+@app.get("/token", status_code=200, response_class=PlainTextResponse)
+async def read_token(x_jwt_assertion: str = Header(default=""), authorization: str = Header(default=None)):
+    # The signature is not checked, the audience is enough to recognize the projected token
+    try:
+        payload = x_jwt_assertion.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    except (IndexError, ValueError):
+        claims = {}
+    if claims.get("aud") != ["dummy-server"] or authorization is not None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unexpected authentication")
+    return 'token accepted'
