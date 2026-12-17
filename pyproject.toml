@@ -4,13 +4,13 @@ version = "1.0.0" # Placeholder, actual version is managed by github-tag-action
 description = "Kubernetes sidecar to watch for changes in resources and mount them as files."
 requires-python = ">=3.12"
 dependencies = [
-    "kubernetes==32.0.1",
-    "requests==2.33.1",
-    "python-json-logger==4.1.0",
+    "kubernetes==36.0.3",
+    "requests==2.34.2",
+    "python-json-logger==4.2.0",
     "logfmter==0.0.12",
-    "pyasn1==0.6.4",
+    "certifi==2026.11.20", # transitive (requests, kubernetes); pinned for GHSA-6q48-6c7w-9gw2
 ]
 
 [build-system]
-requires = ["setuptools==83.0.0"]
+requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"

@@ -25,13 +25,13 @@ Images are available at:
 - [quay.io/kiwigrid/k8s-sidecar](https://quay.io/repository/kiwigrid/k8s-sidecar)
 - [ghcr.io/kiwigrid/k8s-sidecar](https://github.com/orgs/kiwigrid/packages/container/package/k8s-sidecar)
 
-All are identical multi-arch images built for `amd64`, `arm64`, `arm/v7`, `ppc64le` and `riscv64`.
+All are identical multi-arch images built for `amd64`, `arm64`, `arm/v7`, `ppc64le`, `riscv64` and `s390x`.
 
-## Dropped support for `s390x`
+## Architecture support history
 
-With v2.x we dropped support for the `ppc64le` and `s390x` architectures. Support for `ppc64le` has since been restored, while `s390x` remains unsupported.
-If you still have a need for `s390x`, please get in touch.
-A possible solution would be to setup a dedicated build job using a native runner instead of qemu.
+With v2.x we dropped support for the `ppc64le` and `s390x` architectures. Support for `ppc64le` was restored first.
+`s390x` stayed unsupported because the Rust toolchain available on Alpine for `s390x` was too old to build the `cryptography` dependency.
+Since the image no longer needs any Rust or C++ dependency, `s390x` is supported again.
 
 # Features
 
@@ -39,7 +39,7 @@ A possible solution would be to setup a dedicated build job using a native runne
 - Filter based on label
 - Update/Delete on change of configmap or secret
 - Enforce unique filenames
-- CI tests for k8s v1.25-v1.35
+- CI tests for k8s v1.25-v1.37
 - Support `binaryData` for both `Secret` and `ConfigMap` kinds
   - Binary data content is base64 decoded before generating the file on disk
   - Values can also be base64 encoded URLs that download binary data e.g. executables
@@ -113,7 +113,8 @@ containers:
 | `URL_USE_REQ_BASIC_AUTH`   | When set to `false` in any letter case, `*.url` downloads are sent without `REQ_USERNAME` / `REQ_PASSWORD`. The default is to use that REQ pair. Requests to `REQ_URL` keep using the REQ pair.                                                                                                                                    | false    | use REQ credentials                       | boolean |
 | `REQ_SKIP_INIT`            | Set to `true` to skip the initial request on startup to `REQ_URL` when using `WATCH` method                                                                                                                                                                                                                                         | false    | `false`                                   | boolean |
 | `SCRIPT`                   | Absolute path to a script to execute after a configmap got reloaded. It runs before calls to `REQ_URI`. If the file is not executable it will be passed to `sh`. Otherwise it's executed as is. [Shebangs](https://en.wikipedia.org/wiki/Shebang_(Unix)) known to work are `#!/bin/sh` and `#!/usr/bin/env python`                  | false    | -                                         | string  |
-| `ERROR_THROTTLE_SLEEP`     | How many seconds to wait before watching resources again when an error occurs                                                                                                                                                                                                                                                       | false    | `5`                                       | integer |
+| `ERROR_THROTTLE_SLEEP`     | How many seconds to wait before watching resources again, or before retrying an API call of the initial sync, when an error occurs                                                                                                                                                                                                  | false    | `5`                                       | integer |
+| `INITIAL_SYNC_RETRIES`     | How many times to retry a Kubernetes API call of the initial sync at startup when it returns a transient error (HTTP 429, 502, 503 or 504)                                                                                                                                                                                          | false    | `5`                                       | integer |
 | `SKIP_TLS_VERIFY`          | Set to `true` to skip tls verification for kube api calls                                                                                                                                                                                                                                                                           | false    | -                                         | boolean |
 | `DISABLE_X509_STRICT_VERIFICATION` | Set to `true` to disable strict X.509 certificate verification (useful for old K8s clusters).                                                                                                                                                                                                                                       | false    | -                                         | boolean |
 | `REQ_SKIP_TLS_VERIFY`      | Set to `true` to skip tls verification for all HTTP requests (except the Kube API server, which are controlled by `SKIP_TLS_VERIFY`).                                      | false    | -                                         | boolean |
@@ -122,7 +123,7 @@ containers:
 | `KUBECONFIG`               | if this is given and points to a file or `~/.kube/config` is mounted k8s config will be loaded from this file, otherwise "incluster" k8s configuration is tried.                                                                                                                                                                    | false    | -                                         | string  |
 | `ENABLE_5XX`               | Set to `true` to enable pulling of 5XX response content from config map. Used in case if the filename ends with `.url` suffix (Please refer to the `*.url` feature here.)                                                                                                                                                           | false    | -                                         | boolean |
 | `WATCH_SERVER_TIMEOUT`     | polite request to the server, asking it to cleanly close watch connections after this amount of seconds ([#85](https://github.com/kiwigrid/k8s-sidecar/issues/85))                                                                                                                                                                  | false    | `60`                                      | integer |
-| `WATCH_CLIENT_TIMEOUT`     | If you have a network outage dropping all packets with no RST/FIN, this is how many seconds your client waits on watches before realizing & dropping the connection. You can keep this number low. ([#85](https://github.com/kiwigrid/k8s-sidecar/issues/85))                                                                       | false    | `66`                                      | integer |
+| `WATCH_CLIENT_TIMEOUT`     | If you have a network outage dropping all packets with no RST/FIN, this is how many seconds your client waits on watches before realizing & dropping the connection. It must be greater than `WATCH_SERVER_TIMEOUT`. Otherwise it is raised to `WATCH_SERVER_TIMEOUT` + 6. ([#85](https://github.com/kiwigrid/k8s-sidecar/issues/85)) | false    | `66`                                      | integer |
 | `IGNORE_ALREADY_PROCESSED` | Ignore already processed resource version. Avoid numerous checks on same unchanged resource. req kubernetes api >= v1.19                                                                                                                                                                                                            | false    | `false`                                   | boolean |
 | `LOG_LEVEL`                | Set the logging level. (DEBUG, INFO, WARN, ERROR, CRITICAL)                                                                                                                                                                                                                                                                         | false    | `INFO`                                    | string  |
 | `LOG_FORMAT`               | Set a log format. (JSON or LOGFMT)                                                                                                                                                                                                                                                                                                  | false    | `JSON`                                    | string  |
