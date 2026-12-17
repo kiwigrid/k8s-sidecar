@@ -105,6 +105,16 @@ binaryData:
 apiVersion: v1
 kind: ConfigMap
 metadata:
+  name: req-token-configmap
+  labels:
+    reqtoken: "yes"
+data:
+  hello-token.world: |-
+    Hello Token!
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
   name: fpn-default-configmap
   namespace: default
   labels:
