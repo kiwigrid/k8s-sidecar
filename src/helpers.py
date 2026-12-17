@@ -6,7 +6,7 @@ import os
 import stat
 import subprocess
 from datetime import datetime
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -223,15 +223,16 @@ def _use_req_basic_auth_for_file_urls():
 def _strip_url_userinfo(url):
     """Drop userinfo from a URL, keeping bracketed IPv6 hosts intact.
 
-    urlsplit().username and .password are already percent-decoded. A username
-    with an empty password is still explicit auth and must not fall through.
+    Username and password are percent-decoded, like requests does it for
+    userinfo in a URL. A username with an empty password is still explicit auth
+    and must not fall through.
     """
     parts = urlsplit(url)
     if parts.username is None:
         return url, None, None
     host = parts.netloc.rsplit("@", 1)[-1]
     cleaned = urlunsplit((parts.scheme, host, parts.path, parts.query, parts.fragment))
-    return cleaned, parts.username, parts.password
+    return cleaned, unquote(parts.username), unquote(parts.password or "")
 
 
 def _file_url_basic_auth(url):
@@ -243,8 +244,6 @@ def _file_url_basic_auth(url):
     url, username, password = _strip_url_userinfo(url)
     if username is not None:
         encoding = _basic_auth_encoding()
-        if password is None:
-            password = ""
         return url, HTTPBasicAuth(username.encode(encoding), password.encode(encoding))
 
     username, password = _fetch_url_basic_auth_credentials()
@@ -260,7 +259,12 @@ def _file_url_basic_auth(url):
 def request(url, method, enable_5xx=False, payload=None, *, file_url=False):
     enforce_status_codes = list() if enable_5xx else [500, 502, 503, 504]
     if file_url and url:
-        url, auth = _file_url_basic_auth(url)
+        try:
+            url, auth = _file_url_basic_auth(url)
+        except ValueError:
+            # Do not log the URL or the exception, both can contain the password
+            logger.error("Skipping a *.url download: the URL is invalid or its credentials cannot be encoded")
+            return SimpleNamespace(text="", content=b"")
     else:
         username, password = fetch_basic_auth_credentials()
         auth = _http_basic_auth(username, password)

@@ -101,6 +101,28 @@ class UrlDownloadAuthTest(unittest.TestCase):
         self.assertNotIn("dash-pass", logged)
         self.assertNotIn("dash-user:dash-pass@", logged)
 
+    def test_percent_encoded_userinfo_is_decoded(self):
+        """Characters like @ and : can only be part of userinfo if they are percent-encoded."""
+        with _patched_get() as session:
+            resources._get_file_data_and_name("a.url", "https://us%40er:p%3Aw%2F1@example.com/a", False)
+        self.assertEqual("https://example.com/a", session.get.call_args.args[0])
+        self._assert_basic_auth(session.get.call_args.kwargs["auth"], "us@er", "p:w/1")
+
+    def test_invalid_url_yields_an_empty_file_and_does_not_log_the_password(self):
+        """A broken URL in one ConfigMap must not end the sync of all others."""
+        urls = {
+            "unbalanced bracket": "https://user:s3cret@[::1/a",
+            "invalid characters": "https://user:s3cret@example\u2100.com/a",
+            "not encodable": "https://%E2%82%AC:s3cret@example.com/a",
+        }
+        for reason, url in urls.items():
+            with self.subTest(reason), self.assertLogs("k8s-sidecar", level="ERROR") as logs:
+                with _patched_get() as session:
+                    result = resources._get_file_data_and_name("a.url", url, False)
+                self.assertEqual(("a", ""), result)
+                session.get.assert_not_called()
+                self.assertNotIn("s3cret", "\n".join(logs.output))
+
     def test_url_use_req_basic_auth_false_skips_file_urls_only(self):
         os.environ["REQ_USERNAME"] = "req-user"
         os.environ["REQ_PASSWORD"] = "req-pass"
