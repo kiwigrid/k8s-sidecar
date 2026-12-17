@@ -16,7 +16,9 @@ jobs:
           days-before-stale: 60
           days-before-issue-close: 120
           days-before-pr-close: 180
-          exempt-draft-pr: true          
+          exempt-draft-pr: true
+          exempt-issue-labels: 'pinned'
+          exempt-pr-labels: 'pinned'
           stale-issue-label: 'stale'
           stale-pr-label: 'stale'
           stale-issue-message: 'This issue has been automatically marked as stale because it has not had any activity in the last 60 days. Thank you for your contributions.'
