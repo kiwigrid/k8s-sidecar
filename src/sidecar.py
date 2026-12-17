@@ -7,6 +7,7 @@ from kubernetes.client import ApiException
 from healthz import start_health_server, mark_ready
 from logger import get_logger
 from resources import list_resources, watch_for_changes, prepare_payload
+from helpers import _int_from_env
 from client import _initialize_kubeclient_configuration, get_api_client
 
 METHOD                   = "METHOD"
@@ -25,6 +26,7 @@ SCRIPT                   = "SCRIPT"
 ENABLE_5XX               = "ENABLE_5XX"
 IGNORE_ALREADY_PROCESSED = "IGNORE_ALREADY_PROCESSED"
 FOLDER_PER_NAMESPACE     = "FOLDER_PER_NAMESPACE"
+INITIAL_SYNC_RETRIES     = "INITIAL_SYNC_RETRIES"
 
 # Get logger
 logger = get_logger()
@@ -127,13 +129,16 @@ def main():
     with open("/var/run/secrets/kubernetes.io/serviceaccount/namespace") as f:
         namespace = os.getenv("NAMESPACE", f.read())
 
+    initial_sync_retries = _int_from_env(INITIAL_SYNC_RETRIES, 5)
+
     method = os.getenv(METHOD)
     if method == "LIST":
         for res in resources:
             for ns in namespace.split(','):
                 list_resources(label, label_value, target_folder, request_url, request_method, request_payload,
                                ns, folder_annotation, res, unique_filenames, script, enable_5xx,
-                               ignore_already_processed, resource_name, folder_per_namespace)
+                               ignore_already_processed, resource_name, folder_per_namespace,
+                               api_retries=initial_sync_retries)
         mark_ready()
     else:
         # For watch/sleep methods, do an initial list first to ensure files are there at startup
@@ -148,7 +153,8 @@ def main():
                 # so the subsequent watch doesn't re-process immediately if that is enabled.
                 list_resources(label, label_value, target_folder, init_request_url, request_method, request_payload,
                                ns, folder_annotation, res, unique_filenames, script, enable_5xx,
-                               True, resource_name, folder_per_namespace)
+                               True, resource_name, folder_per_namespace,
+                               api_retries=initial_sync_retries)
 
         mark_ready()
         logger.info("Initial sync complete, sidecar is ready.")
