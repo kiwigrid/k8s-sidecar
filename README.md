@@ -27,6 +27,8 @@ Images are available at:
 
 All are identical multi-arch images built for `amd64`, `arm64`, `arm/v7`, `ppc64le`, `riscv64` and `s390x`.
 
+Always use a specific version from the [releases](https://github.com/kiwigrid/k8s-sidecar/releases). The `latest` tag has not been updated since version 2.5.4. It still exists, but points to an old image that was only built for `arm/v7`.
+
 ## Architecture support history
 
 With v2.x we dropped support for the `ppc64le` and `s390x` architectures. Support for `ppc64le` was restored first.
@@ -73,7 +75,7 @@ If the filename ends with `.url` suffix, the content will be processed as a URL 
 ```yaml
 containers:
   - name: k8s-sidecar
-    image: ghcr.io/kiwigrid/k8s-sidecar:latest
+    image: ghcr.io/kiwigrid/k8s-sidecar:2.16.0
     args:
       - --req-username-file=/path/to/username
       - --req-password-file=/path/to/password
@@ -213,7 +215,7 @@ This workflow does **not** create tags, releases, or push images to registries.
     - `docker.io/kiwigrid/k8s-sidecar`
     - `quay.io/kiwigrid/k8s-sidecar`
     - `ghcr.io/kiwigrid/k8s-sidecar`
-  - Tags: `<new_tag>` and `latest`.
+  - Tags: only `<new_tag>`, the `latest` tag is not updated.
   - Builds a changelog.
   - Creates a GitHub release for the new tag.
 
