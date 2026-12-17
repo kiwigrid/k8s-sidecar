@@ -198,14 +198,15 @@ This workflow does **not** create tags, releases, or push images to registries.
     - `src/**`
     - `Dockerfile`
     - `docker-bake.hcl`
+    - `pyproject.toml`
 - **Versioning & tagging:**
   - Uses [`anothrNick/github-tag-action`](https://github.com/anothrNick/github-tag-action).
-  - By default, each qualifying push bumps the **patch** version
-    (e.g. `2.1.3` → `2.1.4`).
-  - The bump behaviour can be overridden via commit message tokens:
-    - `#minor` → minor bump
+  - A release needs a token in the message of the pushed commit, usually the
+    merge commit. Upper and lower case do not matter:
     - `#major` → major bump
-    - `#none`  → **no bump**, no build, no release
+    - `#minor` → minor bump
+    - `#patch` → patch bump (e.g. `2.1.3` → `2.1.4`)
+  - Without a token or with `#none` there is **no bump**, no build and no release.
 - **Guard condition:**
   - All steps that build/push images or create a release run only when  
     the tag action reports a real bump (`part != '' && part != 'none'`).
@@ -221,7 +222,7 @@ This workflow does **not** create tags, releases, or push images to registries.
 
 This ensures that:
 
-- Only changes in `src/**`, `Dockerfile` or `docker-bake.hcl` produce new images.
+- Only changes in `src/**`, `Dockerfile`, `docker-bake.hcl` or `pyproject.toml` produce new images.
 - Existing tags are not rebuilt and remain **immutable**.
 - CI-only or documentation-only changes do not trigger a release.
 
@@ -241,12 +242,10 @@ without touching real production tags.
   - This means:
     - A bump is always simulated.
     - No real tags are pushed to the repository.
-- **Guard condition:**
-  - All release-like steps run only when the tag action reports a real bump
-    (`part != '' && part != 'none'`), mirroring the production workflow.
 - **What it does:**
-  - Builds and pushes test images tagged as `<resolved_tag>-testing` to the registries.
-  - Builds a changelog.
+  - Builds the images for all platforms, but does not log in to a registry and
+    does not push them.
+  - Builds a changelog with the changes since the latest release.
   - Creates a **draft** GitHub release with tag name `<resolved_tag>-testing`.
 
 This workflow is intended for maintainers to validate changes to the release
