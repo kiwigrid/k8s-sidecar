@@ -140,7 +140,7 @@ Set `REQ_TOKEN_FILE` to authenticate requests to `REQ_URL` with a token instead 
 
 Use a [projected token](https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/#launch-a-pod-using-service-account-token-projection) with its own `audience`. Do not use the default token of the pod: it is valid for the Kubernetes API, so the receiver could use it to act as the sidecar.
 
-This example fits a Grafana with [JWT authentication](https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/jwt/) and `header_name = X-JWT-Assertion`:
+This example reloads the dashboards of a Grafana in the same pod:
 
 ```yaml
 containers:
@@ -167,6 +167,25 @@ volumes:
             audience: grafana
             expirationSeconds: 3600
 ```
+
+The reload endpoints need a Grafana server admin. Configure [JWT authentication](https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/jwt/) in Grafana 12.2 or newer like this and replace `monitoring` and `grafana` in `role_attribute_path` with the namespace and the service account of your pod:
+
+```ini
+[auth.jwt]
+enabled = true
+header_name = X-JWT-Assertion
+username_claim = sub
+auto_sign_up = true
+jwk_set_url = https://kubernetes.default.svc.cluster.local/openid/v1/jwks
+jwk_set_bearer_token_file = /var/run/secrets/kubernetes.io/serviceaccount/token
+tls_client_ca = /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+expect_claims = {"aud": ["grafana"]}
+role_attribute_path = sub == 'system:serviceaccount:monitoring:grafana' && 'GrafanaAdmin'
+role_attribute_strict = true
+allow_assign_grafana_admin = true
+```
+
+Keep the check of `sub`: everybody who can create a pod in the cluster can request a token with the audience `grafana` and would be a server admin without it.
 
 ## Health Endpoint
 
