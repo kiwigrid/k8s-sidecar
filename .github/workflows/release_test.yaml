@@ -54,6 +54,7 @@ jobs:
         with:
           push: false
           provenance: true
+          sbom: true
           files: |
             docker-bake.hcl
           set: |
