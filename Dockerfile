@@ -2,9 +2,16 @@ FROM python:3.14.11-alpine3.25@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90
 # pip is not needed at runtime and scanners flag its vendored packages. The
 # builder's venv still gets pip through ensurepip. -B keeps the uninstall from
 # writing .pyc files of the standard library into the image.
+# Security fixes that are newer than the packages in the base image. busybox,
+# busybox-binsh and ssl_client come from the same source and need the same
+# version.
 RUN apk add --no-cache \
+        busybox=1.38.0-r13 \
+        busybox-binsh=1.38.0-r13 \
         libcrypto3=3.5.10-r0 \
-        libssl3=3.5.10-r0 && \
+        libssl3=3.5.10-r0 \
+        sqlite-libs=3.54.1-r1 \
+        ssl_client=1.38.0-r13 && \
     python -B -m pip uninstall -y pip
 
 FROM base AS builder
