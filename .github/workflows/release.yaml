@@ -101,7 +101,7 @@ jobs:
         with:
           push: true
           provenance: true
-          sbom: true
+          sbom: generator=docker.io/docker/buildkit-syft-scanner:1.13.0@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
           files: |
             docker-bake.hcl
           set: |
