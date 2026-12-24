@@ -16,6 +16,8 @@ If you discover a security vulnerability, please report it to us privately by vi
 
 **Please do not create a public GitHub issue.**
 
+Before you report, please check the [security considerations](../README.md#security-considerations) in the README. They describe what the sidecar trusts and which settings limit it.
+
 This will create a private vulnerability report that is only visible to the project maintainers. Please include as much relevant information as possible in your report.
 
 We will do our best to acknowledge your report within 48 hours.
