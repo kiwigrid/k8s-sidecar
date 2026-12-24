@@ -61,7 +61,7 @@ metadata:
     k8s-sidecar-target-directory: "/path/to/target/directory"
 ```
 
-If the filename ends with `.url` suffix, the content will be processed as a URL which the target file contents will be downloaded from. Basic authentication for that download is chosen in this order: userinfo embedded in the URL (`https://user:password@host/...`), which is removed before the request is sent and before the URL is logged; then `URL_USERNAME` and `URL_PASSWORD` when both are set (`URL_USERNAME_FILE` and `URL_PASSWORD_FILE` override the corresponding value when that file is readable); then the `REQ_USERNAME` / `REQ_PASSWORD` pair. Using the REQ pair is the default, so existing `*.url` downloads keep working. Set `URL_USE_REQ_BASIC_AUTH=false` when those REQ credentials must not be sent to the `*.url` host. Requests to `REQ_URL` always use the REQ credentials.
+If the filename ends with `.url` suffix, the content will be processed as a URL which the target file contents will be downloaded from. If a download fails or returns no data, a file from an earlier download is kept. Basic authentication for that download is chosen in this order: userinfo embedded in the URL (`https://user:password@host/...`), which is removed before the request is sent and before the URL is logged; then `URL_USERNAME` and `URL_PASSWORD` when both are set (`URL_USERNAME_FILE` and `URL_PASSWORD_FILE` override the corresponding value when that file is readable); then the `REQ_USERNAME` / `REQ_PASSWORD` pair. Using the REQ pair is the default, so existing `*.url` downloads keep working. Set `URL_USE_REQ_BASIC_AUTH=false` when those REQ credentials must not be sent to the `*.url` host. Requests to `REQ_URL` always use the REQ credentials.
 
 ## Configuration CLI Flags
 

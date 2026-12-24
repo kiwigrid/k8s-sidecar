@@ -391,6 +391,11 @@ def _update_file(data_key, data_content, dest_folder, metadata, resource,
                                        resource=resource,
                                        resource_name=metadata.name)
         if not remove:
+            # A failed download yields no data. Don't empty a file that is already there.
+            path = os.path.join(dest_folder, filename)
+            if data_key.endswith(".url") and not file_data and os.path.isfile(path):
+                logger.error(f"No data downloaded for {data_key}, keeping the existing file {path}")
+                return False
             return write_data_to_file(dest_folder, filename, file_data, content_type)
         else:
             return remove_file(dest_folder, filename)
