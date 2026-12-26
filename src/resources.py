@@ -92,24 +92,37 @@ def _get_file_data_and_name(full_filename, content, enable_5xx, content_type=CON
     return filename, file_data
 
 
+def folder_annotation_restricted():
+    return os.getenv("FOLDER_ANNOTATION_RESTRICT", "false").lower() == "true"
+
+
+def _is_within(path, folder):
+    # realpath resolves "..", symlinks and a relative FOLDER before comparing.
+    path, folder = os.path.realpath(path), os.path.realpath(folder)
+    return os.path.commonpath([path, folder]) == folder
+
+
 def _get_destination_folder(metadata, default_folder, folder_annotation, folder_per_namespace):
-    if metadata.annotations and folder_annotation in metadata.annotations.keys():
-        folder_annotation = metadata.annotations[folder_annotation]
-        if os.path.isabs(folder_annotation):
-            dest_folder = folder_annotation
-        else:
-            if folder_per_namespace:
-                dest_folder = os.path.join(default_folder, metadata.namespace, folder_annotation)
-            else:
-                dest_folder = os.path.join(default_folder, folder_annotation)
-        logger.info(f"Found a folder override annotation, "
-                    f"placing the {metadata.name} in: {dest_folder}")
-        return dest_folder
+    """
+    Returns the folder for the files of a resource, or None if the folder
+    annotation points outside the allowed folder and FOLDER_ANNOTATION_RESTRICT
+    is enabled.
+    """
+    base_folder = os.path.join(default_folder, metadata.namespace) if folder_per_namespace else default_folder
+    if not (metadata.annotations and folder_annotation in metadata.annotations.keys()):
+        return base_folder
 
-    if folder_per_namespace:
-        return os.path.join(default_folder, metadata.namespace)
+    annotation_value = metadata.annotations[folder_annotation]
+    # An absolute value replaces base_folder.
+    dest_folder = os.path.join(base_folder, annotation_value)
+    if folder_annotation_restricted() and not _is_within(dest_folder, base_folder):
+        logger.error(f"Ignoring {metadata.namespace}/{metadata.name}: its folder annotation "
+                     f"'{annotation_value}' points outside {base_folder}")
+        return None
 
-    return default_folder
+    logger.info(f"Found a folder override annotation, "
+                f"placing the {metadata.name} in: {dest_folder}")
+    return dest_folder
 
 
 # HTTP statuses for which a failed API call is worth retrying. The urllib3 Retry
@@ -221,11 +234,14 @@ def list_resources(label, label_value, target_folder, request_url, request_metho
 
         # Get the destination folder
         dest_folder = _get_destination_folder(metadata, target_folder, folder_annotation, folder_per_namespace)
+        # A rejected folder annotation is treated like a removed resource.
+        item_removed = dest_folder is None
 
         if resource == RESOURCE_CONFIGMAP:
-            files_changed |= _process_config_map(dest_folder, item, resource, unique_filenames, enable_5xx)
+            files_changed |= _process_config_map(dest_folder, item, resource, unique_filenames, enable_5xx,
+                                                 item_removed)
         else:
-            files_changed |= _process_secret(dest_folder, item, resource, unique_filenames, enable_5xx)
+            files_changed |= _process_secret(dest_folder, item, resource, unique_filenames, enable_5xx, item_removed)
 
     # Clear the cache that is not listed. Scope the diff to this namespace: the cache is shared across per-namespace threads, so an unscoped diff would let one thread delete another's resources. 
     resource_objects = _resources_object_map[resource].copy()
@@ -258,9 +274,12 @@ def _process_secret(dest_folder, secret, resource, unique_filenames, enable_5xx,
 
     old_secret = _resources_object_map[resource].get(secret.metadata.namespace + secret.metadata.name) or copy.deepcopy(secret)
     old_dest_folder = _resources_dest_folder_map[resource].get(secret.metadata.namespace + secret.metadata.name) or dest_folder
+    if old_dest_folder is None:
+        return files_changed  # rejected folder annotation and nothing written before
     if is_removed:
         dest_folder = old_dest_folder
         _resources_object_map[resource].pop(secret.metadata.namespace + secret.metadata.name, None)
+        _resources_dest_folder_map[resource].pop(secret.metadata.namespace + secret.metadata.name, None)
     else:
         _resources_object_map[resource][secret.metadata.namespace + secret.metadata.name] = copy.deepcopy(secret)
         _resources_dest_folder_map[resource][secret.metadata.namespace + secret.metadata.name] = dest_folder
@@ -299,9 +318,12 @@ def _process_config_map(dest_folder, config_map, resource, unique_filenames, ena
 
     old_config_map = _resources_object_map[resource].get(config_map.metadata.namespace + config_map.metadata.name) or copy.deepcopy(config_map)
     old_dest_folder = _resources_dest_folder_map[resource].get(config_map.metadata.namespace + config_map.metadata.name) or dest_folder
+    if old_dest_folder is None:
+        return files_changed  # rejected folder annotation and nothing written before
     if is_removed:
         dest_folder = old_dest_folder
         _resources_object_map[resource].pop(config_map.metadata.namespace + config_map.metadata.name, None)
+        _resources_dest_folder_map[resource].pop(config_map.metadata.namespace + config_map.metadata.name, None)
     else:
         _resources_object_map[resource][config_map.metadata.namespace + config_map.metadata.name] = copy.deepcopy(config_map)
         _resources_dest_folder_map[resource][config_map.metadata.namespace + config_map.metadata.name] = dest_folder
@@ -457,7 +479,8 @@ def _watch_resource_iterator(label, label_value, target_folder, request_url, req
         # Get the destination folder
         dest_folder = _get_destination_folder(metadata, target_folder, folder_annotation, folder_per_namespace)
 
-        item_removed = event_type == "DELETED"
+        # A rejected folder annotation is treated like a removed resource.
+        item_removed = event_type == "DELETED" or dest_folder is None
         if resource == RESOURCE_CONFIGMAP:
             files_changed |= _process_config_map(dest_folder, item, resource, unique_filenames, enable_5xx,
                                                  item_removed)
