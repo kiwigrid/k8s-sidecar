@@ -71,14 +71,32 @@ def prepare_payload(payload):
         logger.warning(f"Payload will be posted as quoted json")
         return payload
 
+def _file_name_for_key(data_key):
+    return data_key[:-4] if data_key.endswith(".url") else data_key
+
+
+def _drop_still_provided_keys(old_data, *new_data):
+    """
+    Remove from `old_data` every key whose file is still provided by one of
+    `new_data`, so that removing the other old keys keeps that file. The key may
+    differ: "name" and "name.url", as well as "data" and "binaryData", end up as
+    the same file.
+    """
+    new_files = {_file_name_for_key(key) for data in new_data for key in data or {}}
+    for key in list(old_data):
+        if _file_name_for_key(key) in new_files:
+            old_data.pop(key)
+
+
 def _get_file_data_and_name(full_filename, content, enable_5xx, content_type=CONTENT_TYPE_TEXT):
     if content_type == CONTENT_TYPE_BASE64_BINARY:
         file_data = base64.b64decode(content)
     else:
         file_data = content
 
+    filename = _file_name_for_key(full_filename)
+
     if full_filename.endswith(".url"):
-        filename = full_filename[:-4]
         if content_type == CONTENT_TYPE_BASE64_BINARY:
             file_url = file_data.decode('utf8')
             response = request(file_url, "GET", enable_5xx, file_url=True)
@@ -86,8 +104,6 @@ def _get_file_data_and_name(full_filename, content, enable_5xx, content_type=CON
         else:
             response = request(file_data, "GET", enable_5xx, file_url=True)
             file_data = response.text if response else ""
-    else:
-        filename = full_filename
 
     return filename, file_data
 
@@ -299,8 +315,7 @@ def _process_secret(dest_folder, secret, resource, unique_filenames, enable_5xx,
             is_removed)
     if old_secret.data is not None and not is_removed:
         if old_dest_folder == dest_folder:
-            for key in set(old_secret.data.keys()) & set(secret.data or {}):
-                old_secret.data.pop(key)
+            _drop_still_provided_keys(old_secret.data, secret.data)
         files_changed |= _iterate_data(
             old_secret.data,
             old_dest_folder,
@@ -344,8 +359,7 @@ def _process_config_map(dest_folder, config_map, resource, unique_filenames, ena
             is_removed)
     if old_config_map.data is not None and not is_removed:
         if old_dest_folder == dest_folder:
-            for key in set(old_config_map.data.keys()) & set(config_map.data or {}):
-                old_config_map.data.pop(key)
+            _drop_still_provided_keys(old_config_map.data, config_map.data, config_map.binary_data)
         files_changed |= _iterate_data(
             old_config_map.data,
             old_dest_folder,
@@ -368,8 +382,7 @@ def _process_config_map(dest_folder, config_map, resource, unique_filenames, ena
             is_removed)
     if old_config_map.binary_data is not None and not is_removed:
         if old_dest_folder == dest_folder:
-            for key in set(old_config_map.binary_data.keys()) & set(config_map.binary_data or {}):
-                old_config_map.binary_data.pop(key)
+            _drop_still_provided_keys(old_config_map.binary_data, config_map.data, config_map.binary_data)
         files_changed |= _iterate_data(
             old_config_map.binary_data,
             old_dest_folder,
