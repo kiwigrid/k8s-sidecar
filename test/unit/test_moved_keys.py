@@ -85,9 +85,8 @@ class MovedKeyTest(unittest.TestCase):
         self.assertEqual("same", self._read())
 
     def test_secret_key_renamed_to_url_key_keeps_its_file(self):
-        secret = resources.RESOURCE_SECRET
-        self._apply(secret, data={"dash.json": _b64("old")})
-        self._apply(secret, data={"dash.json.url": _b64("http://example.invalid/dash.json")})
+        self._apply(resources.RESOURCE_SECRET, data={"dash.json": _b64("old")})
+        self._apply(resources.RESOURCE_SECRET, data={"dash.json.url": _b64("http://example.invalid/dash.json")})
         self.assertEqual("from url", self._read())
 
     def test_failed_download_after_rename_keeps_the_existing_file(self):
